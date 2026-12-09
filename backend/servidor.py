@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "listas.sqlite3"
 HOST = "127.0.0.1"
 API = "https://api.heigit.org/"
@@ -128,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        files = {"/": "index.html", "/exemplo.xlsx": "exemplo.xlsx"}
+        files = {"/": "frontend/index.html", "/exemplo.xlsx": "exemplos/exemplo.xlsx"}
         if self.path not in files:
             return self.send_error(404)
         self.respond((ROOT / files[self.path]).read_bytes(), "text/html; charset=utf-8" if self.path == "/" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -155,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(json.dumps({"error": message}).encode(), "application/json", 400)
 
 
-if __name__ == "__main__":
+def main():
     server = ThreadingHTTPServer((HOST, 0), Handler)
     url = f"http://{HOST}:{server.server_port}"
     print("Comparador aberto em", url, flush=True)
