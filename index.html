@@ -1,0 +1,93 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rotas de Bairro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f2;color:#192f29;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1150px;margin:auto;padding:32px 20px}h1{font:700 clamp(32px,6vw,52px)/1.1 Georgia,serif;margin:8px 0}h2{font:600 24px Georgia,serif;margin:0 0 14px}section{background:white;border:1px solid #d2ddd5;border-radius:14px;padding:20px;margin:18px 0}.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:grid;gap:4px;font-weight:600;font-size:14px}input,select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #758d80;max-width:100%}button{background:#14614a;color:white;cursor:pointer}button:disabled{opacity:.5}a{color:#135d49}table{width:100%;border-collapse:collapse}td,th{padding:9px;text-align:left;border-bottom:1px solid #dce5de;font-size:14px}th{background:#eef4ed}.scroll{overflow:auto}summary{cursor:pointer;font-weight:600}#msg{position:sticky;bottom:0;background:#203f35;color:white;padding:10px;border-radius:6px}#msg:empty{display:none}dialog{max-width:min(600px,94vw);border:1px solid #98ad9e;border-radius:12px}dialog button{display:block;margin:8px 0}
+</style><main><h1>Rotas de Bairro</h1><p>Compare os trajetos até os destinos da sua planilha.</p>
+<section><h2>Destinos</h2><div class="bar"><label>Importar Excel (.xlsx)<input type="file" id="file" accept=".xlsx"></label><a href="/exemplo.xlsx" download>Baixar modelo Excel</a><button id="demo">Experimentar demonstração</button></div>
+<div id="mapping" hidden><h3>Colunas da planilha</h3><div class="bar" id="fields"></div><p id="preview"></p><button id="apply">Usar estes destinos</button></div>
+<details><summary>Gerenciar destinos e listas salvas</summary><div class="bar"><label>Nome<input id="pname"></label><label>Endereço completo<input id="addr"></label><label>Atendimento ou observações<input id="notes"></label><button id="add">Adicionar destino</button></div><hr><div class="bar"><label>Nome da lista<input id="lname"></label><button id="save">Salvar lista atual</button><label>Listas salvas<select id="lists"></select></label><button id="load">Abrir lista</button><button id="del">Excluir lista salva</button></div></details></section>
+<section><h2>Ponto de partida</h2><div class="bar"><label>Endereço com cidade<input id="origin" placeholder="Rua, número, Recife, PE"></label><label>Transporte<select id="mode"><option value="walking">A pé</option><option value="driving">De carro</option></select></label><label>Chave openrouteservice<input id="key" type="password" autocomplete="off"></label><button id="calc">Comparar trajetos</button></div><small>A consulta envia os endereços ao serviço de mapas. A chave fica apenas nesta sessão.</small></section>
+<section><h2>Comparação</h2><p id="context"></p><div class="bar"><label>Ordenar por distância<select id="order"><option>Mais próximo primeiro</option><option>Mais distante primeiro</option></select></label><label>Tempo máximo (min)<input id="limit" type="number" min="0" placeholder="Sem limite"></label><button id="export">Baixar resultado em Excel</button></div><div class="scroll"><table><thead><tr><th>Destino</th><th>Endereço / observações</th><th>Distância</th><th>Tempo</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="body"></tbody></table></div><small>Rotas reais © openrouteservice.org por HeiGIT | Dados © colaboradores do OpenStreetMap.</small></section><p id="msg" role="status" aria-live="polite"></p>
+<dialog id="pick"><h2>Confirme o endereço</h2><p id="query"></p><div id="choices"></div></dialog></main><script>
+const $=id=>document.getElementById(id);
+let rows=[], sheets={}, context=null, busy=false;
+const blank=(name,addr,notes='')=>({name,addr,notes,status:'A calcular'});
+const say=text=>$('msg').textContent=text;
+async function api(path,data,raw=false){
+ const response=await fetch('/'+path,{method:'POST',body:raw?data:JSON.stringify(data)});
+ if(!response.ok)throw Error((await response.json()).error);
+ return path==='export'?response.blob():response.json();
+}
+function action(text,fn){const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=fn;return b}
+function visible(){
+ const cap=$('limit').value;
+ return rows.filter(r=>r.minutes==null||!cap||r.minutes<=Number(cap)).sort((a,b)=>{
+ if(a.km==null)return b.km==null?0:1;if(b.km==null)return -1;
+ return ($('order').selectedIndex?-1:1)*(a.km-b.km)});
+}
+function reset(){context=null;rows=rows.map(r=>blank(r.name,r.addr,r.notes));render()}
+function render(){
+ $('context').textContent=context?[context.demo?'Demonstração fictícia':context.date,context.label,context.mode==='walking'?'A pé':'De carro'].join(' · '):rows.length+' destinos na lista';
+ $('body').replaceChildren();
+ for(const r of visible()){
+ const tr=$('body').insertRow();
+ for(const v of [r.name,[r.addr,r.notes,r.label].filter(Boolean).join(' · '),r.km==null?'—':r.km.toLocaleString('pt-BR',{maximumFractionDigits:2})+' km',r.minutes==null?'—':Math.ceil(r.minutes)+' min',r.status])tr.insertCell().textContent=v;
+ const cell=tr.insertCell();
+ if(r.coordinates&&context?.xy){const a=document.createElement('a');a.textContent='Abrir rota';a.target='_blank';a.rel='noopener';a.href='https://www.google.com/maps/dir/?'+new URLSearchParams({api:1,origin:context.xy.slice().reverse().join(','),destination:r.coordinates,travelmode:context.mode});cell.append(a,' ')}
+ cell.append(action('Editar',()=>{const addr=prompt('Endereço completo',r.addr);if(!addr?.trim())return;const name=prompt('Nome do destino',r.name);if(!name?.trim())return;const notes=prompt('Atendimento ou observações',r.notes);if(notes===null)return;rows[rows.indexOf(r)]=blank(name.trim(),addr.trim(),notes);render()}),action('Remover',()=>{if(confirm('Remover '+r.name+' da lista atual?')){rows=rows.filter(x=>x!==r);render()}}));
+ if(context&&!context.demo&&r.km==null)cell.append(action('Calcular este',()=>run(()=>one(r))));
+ }
+ if(!rows.length)$('body').insertRow().insertCell().textContent='Importe uma planilha ou experimente a demonstração.';
+}
+async function run(fn){
+ if(busy)return;busy=true;
+ const main=document.querySelector('main');for(const el of main.children)if(el.id!=='pick'&&el.id!=='msg')el.inert=true;
+ try{await fn()}catch(e){say(e.message)}finally{for(const el of main.children)el.inert=false;busy=false;render()}
+}
+async function choose(address){
+ const found=await api('lookup',{address,key:$('key').value});
+ if(!found.length)throw Error('Endereço não localizado.');
+ if(found.length===1)return found[0];
+ return new Promise(resolve=>{const dlg=$('pick');$('query').textContent=address;$('choices').replaceChildren();
+ const finish=f=>{dlg.close();resolve(f)};
+ for(const f of found)$('choices').append(action(f.label,()=>finish(f)));
+ $('choices').append(action('Deixar para revisão',()=>finish(null)));dlg.oncancel=e=>{e.preventDefault();finish(null)};dlg.showModal()});
+}
+async function one(r){
+ try{if(!r.addr)throw Error('Informe o endereço.');const f=await choose(r.addr);if(!f)throw Error('Confirmar endereço.');
+ const route=await api('route',{key:$('key').value,mode:context.mode,start:context.xy.join(','),end:f.xy.join(',')});
+ Object.assign(r,route,{label:f.label,coordinates:f.xy.slice().reverse().join(','),status:'Calculado'});
+ }catch(e){r.status='Revisar: '+e.message;if(/chave|limite|cota|conexão/i.test(e.message))throw e}finally{render()}
+}
+$('calc').onclick=()=>run(async()=>{if(!rows.length||!$('origin').value.trim()||!$('key').value.trim())throw Error('Informe destinos, origem e chave para consultar rotas reais.');
+ const f=await choose($('origin').value);if(!f)throw Error('Confirme a origem para continuar.');
+ reset();context={label:f.label,xy:f.xy,mode:$('mode').value,date:new Date().toLocaleString('pt-BR')};
+ for(const [i,r] of rows.entries()){say('Consultando '+(i+1)+' de '+rows.length+'…');await one(r)}say('Consulta concluída.');});
+$('origin').onchange=$('mode').onchange=reset;
+$('demo').onclick=()=>{rows=[['Unidade A',1.8,25],['Unidade B',2.1,23],['Unidade C',2.7,36]].map(([name,km,minutes],i)=>({...blank(name,'Endereço fictício '+(i+1)),km,minutes,status:'Exemplo fictício'}));context={demo:true,label:'Origem fictícia',mode:'walking',date:new Date().toLocaleString('pt-BR')};$('limit').value='';render();say('Experimente ordenar, filtrar e baixar o Excel.')};
+$('order').onchange=$('limit').oninput=render;
+$('add').onclick=()=>{if(!$('pname').value.trim()||!$('addr').value.trim())return say('Informe nome e endereço.');rows.push(blank($('pname').value.trim(),$('addr').value.trim(),$('notes').value.trim()));for(const k of ['pname','addr','notes'])$(k).value='';render()};
+const option=(t,v)=>new Option(t,v);
+function mapping(selected){
+ const box=$('fields');box.replaceChildren();
+ function field(title,id){const l=document.createElement('label');l.textContent=title;const s=document.createElement('select');s.id=id;l.append(s);box.append(l);return s}
+ const tab=field('Aba','tab');for(const t of Object.keys(sheets))tab.add(option(t,t));tab.value=selected;tab.onchange=()=>mapping(tab.value);
+ const [head,...data]=sheets[selected];
+ for(const [id,title,pattern] of [['nameCol','Nome',/nome|unidade/i],['addressCol','Endereço',/endere|logradouro|rua/i],['num','Número',/^n[uú]mero$/i],['district','Bairro',/bairro/i],['city','Cidade',/cidade|munic/i],['obs','Atendimento ou observações',/observ|hor.rio|atendimento/i]]){
+ const s=field(title,id);s.add(option('Selecionar',''));head.forEach((h,i)=>s.add(option(h||'Coluna '+(i+1),i)));const i=head.findIndex(h=>pattern.test(h));if(i>=0)s.value=i;
+ }
+ const l=document.createElement('label');l.textContent='Cidade padrão';const c=document.createElement('input');c.id='defaultCity';c.value='Recife, PE';l.append(c);box.append(l);
+ $('preview').textContent='Prévia · '+data.slice(0,2).map(r=>r.filter(Boolean).join(', ')).join(' | ');$('mapping').hidden=false;
+}
+$('file').onchange=()=>run(async()=>{const f=$('file').files[0];if(f){$('mapping').hidden=true;sheets=await api('import',f,true);mapping(Object.keys(sheets)[0]);say('Confira as colunas antes de importar.')}});
+$('apply').onclick=()=>{if(!$('nameCol').value||!$('addressCol').value)return say('Escolha as colunas de nome e endereço.');
+ rows=sheets[$('tab').value].slice(1).map(r=>{const get=id=>$(id).value===''?'':r[Number($(id).value)]||'';const street=get('addressCol');return blank(get('nameCol')||'Sem nome',street?[street,get('num'),get('district'),get('city')||$('defaultCity').value].filter(Boolean).join(', '):'',get('obs'))});reset();say(rows.length+' destinos importados.')};
+async function refresh(){const names=await api('lists',{});$('lists').replaceChildren(...names.map(n=>option(n,n)))}
+$('save').onclick=()=>run(async()=>{const name=$('lname').value.trim();if(!name||!rows.length)throw Error('Informe o nome da lista e pelo menos um destino.');if([...$('lists').options].some(o=>o.value===name)&&!confirm('Atualizar a lista salva '+name+'?'))return;
+ await api('save',{name,places:rows.map(({name,addr,notes})=>({name,addr,notes}))});await refresh();$('lists').value=name;say('Lista salva.')});
+$('load').onclick=()=>run(async()=>{const name=$('lists').value;if(!name)return;rows=await api('load',{name});$('lname').value=name;reset();say('Lista aberta.')});
+$('del').onclick=()=>run(async()=>{const name=$('lists').value;if(name&&confirm('Excluir a lista salva '+name+'?')){await api('delete',{name});await refresh();say('Lista excluída.')}});
+$('export').onclick=()=>run(async()=>{if(!context)throw Error('Calcule os trajetos ou abra a demonstração primeiro.');
+ const blob=await api('export',{rows:visible(),mode:context.mode,originCoordinates:context.xy?.slice().reverse().join(','),meta:{Origem:context.label,Transporte:context.mode==='walking'?'A pé':'De carro',Data:context.date,'Ordenação':$('order').value,'Limite de minutos':$('limit').value||'Sem limite',Dados:context.demo?'Demonstração fictícia':'© openrouteservice.org por HeiGIT | © OpenStreetMap contributors'}});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='comparacao-de-trajetos.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);say('Resultado exportado na ordem da tela.');});
+refresh().catch(e=>say(e.message));render();
+</script></html>
