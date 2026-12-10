@@ -22,8 +22,15 @@ Os tempos são estimativas do serviço de rotas. Horários de atendimento, quand
 
 Python 3, openpyxl, SQLite, HTML, CSS e JavaScript. O servidor local usa a biblioteca padrão do Python. Em macOS/Linux, em um ambiente virtual, instale as dependências com `pip install -r requirements.txt` e execute `python app.py`.
 
-- app.py — servidor local, consulta de mapas, leitura/escrita de Excel e persistência.
-- index.html — interface, mapeamento das colunas, filtros e revisão de destinos.
-- exemplo.xlsx — modelo de entrada com pontos de referência ficticiamente nomeados, para testar a importação.
+## Organização do projeto
+
+| Caminho | O que você encontra |
+| --- | --- |
+| [backend/](backend/) | Servidor Python, consultas de rotas, leitura e exportação de Excel e listas salvas em SQLite. |
+| [frontend/](frontend/) | Interface que abre no navegador para importar, comparar e exportar destinos. |
+| [exemplos/](exemplos/) | Planilha de exemplo para experimentar a importação. |
+| [app.py](app.py) | Inicia o programa com `python app.py`. |
+| [iniciar.bat](iniciar.bat) | Prepara o ambiente e abre o programa no Windows. |
+| [requirements.txt](requirements.txt) | Dependências do Python. |
 
 Dados de mapas © colaboradores do OpenStreetMap. Rotas © openrouteservice.org por HeiGIT.
